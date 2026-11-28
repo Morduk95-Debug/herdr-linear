@@ -13,6 +13,7 @@ const ERRORS = {
   keychain: "Il Portachiavi non ha restituito la chiave Linear.",
   auth: "Linear ha rifiutato la chiave. Verifica che sia attiva e abbia accesso in lettura.",
   network: "Linear non è raggiungibile. Aggiorna per riprovare.",
+  tls: "La connessione HTTPS a Linear non ha superato la verifica del certificato.",
   rate: "Linear ha raggiunto il limite di richieste. Riprova tra poco.",
   query: "Linear non è riuscito a caricare questa vista.",
 };

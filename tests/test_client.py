@@ -42,6 +42,17 @@ class LinearClientTest(unittest.TestCase):
         self.assertIsNone(sanitize("https://unsafe.example/path"))
         self.assertEqual(sanitize("https://app.linear.app/example"), "https://app.linear.app/example")
 
+    def test_macos_transport_passes_authentication_only_on_stdin(self):
+        completed = MODULE["subprocess"].CompletedProcess([], 0, '{"data":{"viewer":{}}}\n200')
+        with patch.object(MODULE["subprocess"], "run", return_value=completed) as run:
+            result = MODULE["macos_post"]("test-key", b'{"query":"{viewer{id}}"}')
+        argv = run.call_args.args[0]
+        self.assertFalse(any("test-key" in arg for arg in argv))
+        self.assertIn("Authorization: test-key", run.call_args.kwargs["input"])
+        self.assertNotIn("--insecure", argv)
+        self.assertNotIn("--location", argv)
+        self.assertEqual(result, {"data": {"viewer": {}}})
+
 
 if __name__ == "__main__":
     unittest.main()

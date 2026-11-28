@@ -4,6 +4,7 @@ import concurrent.futures
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import urllib.error
@@ -13,6 +14,7 @@ import urllib.request
 ENDPOINT = "https://api.linear.app/graphql"
 SERVICE = "dev.herdr.linear-dashboard"
 ACCOUNT = "linear"
+HTTP_ERRORS = {400: "query", 401: "auth", 403: "auth", 429: "rate"}
 
 ISSUES = """
 query WorkspaceAssignments($after: String) {
@@ -104,21 +106,53 @@ def credential():
     return result.stdout.strip()
 
 
-def graphql(token, query, variables=None):
+def macos_post(token, body):
+    if any(ord(char) < 32 for char in token):
+        raise LinearError("auth")
+    # System curl uses the macOS trust store. Read the authorization header
+    # and request body from stdin so the key is absent from process arguments.
+    config = "header = " + json.dumps("Authorization: " + token)
+    config += "\ndata-binary = " + json.dumps(body.decode("ascii")) + "\n"
+    try:
+        result = subprocess.run(
+            ["/usr/bin/curl", "--disable", "--silent", "--show-error",
+             "--proto", "=https", "--max-time", "12",
+             "--url", ENDPOINT, "--header", "Content-Type: application/json",
+             "--write-out", "\n%{http_code}", "--config", "-"],
+            input=config, capture_output=True, encoding="utf-8", timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise LinearError("network") from exc
+    if result.returncode != 0:
+        raise LinearError("tls" if result.returncode in (60, 77) else "network")
+    text, _, status = result.stdout.rpartition("\n")
+    if status != "200":
+        raise LinearError(HTTP_ERRORS.get(int(status), "network") if status.isdigit() else "network")
+    return json.loads(text)
+
+
+def python_post(token, body):
     request = urllib.request.Request(
-        ENDPOINT,
-        data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+        ENDPOINT, data=body,
         headers={"Authorization": token, "Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
-            payload = json.load(response)
+            return json.load(response)
     except urllib.error.HTTPError as exc:
-        code = {400: "query", 401: "auth", 403: "auth", 429: "rate"}.get(exc.code, "network")
+        raise LinearError(HTTP_ERRORS.get(exc.code, "network")) from exc
+    except urllib.error.URLError as exc:
+        code = "tls" if isinstance(exc.reason, ssl.SSLCertVerificationError) else "network"
         raise LinearError(code) from exc
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
         raise LinearError("network") from exc
+
+
+def graphql(token, query, variables=None):
+    body = json.dumps({"query": query, "variables": variables or {}}).encode()
+    post = macos_post if sys.platform == "darwin" else python_post
+    payload = post(token, body)
     if payload.get("errors"):
         codes = {str(error.get("extensions", {}).get("code", "")).lower() for error in payload["errors"]}
         if any("ratelimit" in code or "rate_limit" in code for code in codes):
