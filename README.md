@@ -1,37 +1,59 @@
-# Linear Dashboard for Herdr
+# Linear Dashboard per Herdr
 
-See your Linear assignments and mentions inside [Herdr](https://herdr.dev). The dashboard groups open issues by project and sorts them by priority, label or due date. The **Menzioni** tab shows received mention notifications, including read and archived items when Linear returns them.
+Le issue assegnate a te e le menzioni di Linear in un pannello di [Herdr Desktop](https://herdr.dev). Il mod legge i dati tramite l’API ufficiale di Linear.
 
-The optional top-bar block shows your three highest-priority assignments and your latest unread mention. Each entry opens the corresponding view in the dashboard. The interface is in Italian.
+## Installazione
 
-## Install
-
-Requires Herdr Desktop and Python 3.
+Servono **Herdr Desktop** e **Python 3**. Apri Herdr almeno una volta per creare la sua cartella di configurazione. Poi copia questo comando nel Terminale:
 
 ```sh
-git clone https://github.com/Morduk95-Debug/herdr-linear.git
-cd herdr-linear
+git clone https://github.com/Morduk95-Debug/herdr-linear.git && python3 herdr-linear/install.py
+```
+
+Se preferisci scaricare lo ZIP, usa **Code → Download ZIP** su GitHub, estrailo e lancia `python3 install.py` dalla cartella estratta.
+
+Nella palette di Herdr cerca **Linear · Issue e menzioni**. In [Omarchy Workspace](https://github.com/Morduk95-Debug/herdr-omarchy-workspace) puoi aprire il pannello anche dal pulsante **Linear** nella barra.
+
+## Collegamento a Linear
+
+1. Nel pannello scegli **Impostazioni Linear** e crea una chiave API personale con permesso **Read**. Una chiave limitata ad alcuni team mostrerà le issue e le menzioni accessibili a quei team. [Impostazioni account Linear](https://linear.app/settings/account/security)
+2. Su macOS seleziona **Salva nel Portachiavi**. Incolla la chiave nella richiesta password del terminale e premi Invio. Il terminale non visualizza i caratteri mentre li inserisci.
+3. Riapri il pannello e premi **Aggiorna**. Sugli altri sistemi puoi avviare Herdr con la variabile `LINEAR_API_KEY` impostata nel suo ambiente.
+
+Puoi salvare la chiave nel Portachiavi anche dal Terminale:
+
+```sh
+security add-generic-password -U -a linear -s dev.herdr.linear-dashboard -w
+```
+
+## Come si usa
+
+| Controllo | Cosa fa |
+| --- | --- |
+| **Assegnate** | Mostra le issue aperte assegnate a te, divise per progetto. Ordina per **Urgenza**, **Etichetta** o **Scadenza**. |
+| **Progetti** | Metti o togli la spunta ai progetti da mostrare. Puoi includere anche **Senza progetto**. **Mostra tutti** ripristina la vista completa. |
+| **Menzioni** | Mostra le notifiche in cui sei stato menzionato. **Solo da leggere** seleziona quelle non lette. |
+| **Cerca nel pannello** | Cerca per titolo, identificativo, progetto o etichetta nelle issue e per titolo, autore o testo nelle menzioni. |
+| **Aggiorna** | Ricarica i dati da Linear. |
+
+Le spunte vengono salvate sul computer per il tuo account Linear. La barra usa la stessa selezione per mostrare le **tre issue più urgenti**. L’ultima menzione da leggere resta visibile anche quando nascondi dei progetti. Clicca una voce della barra per aprirne il dettaglio.
+
+Il mod accede a Linear in sola lettura. Per cambiare lo stato di un’issue o segnare una menzione come letta, usa **Apri in Linear**.
+
+## Aggiornamento
+
+Dalla cartella clonata esegui:
+
+```sh
+git pull --ff-only
 python3 install.py
 ```
 
-Open **Linear · Issue e menzioni** from Herdr's command palette.
+La chiave resta nel Portachiavi e la selezione dei progetti resta in Herdr.
 
-## Connect Linear
+## Barra in un altro layout
 
-1. Open [Linear account security](https://linear.app/settings/account/security) and create a personal API key with the **Read** permission. Team restrictions on that key also restrict the dashboard.
-2. On macOS, choose **Salva nel Portachiavi** in Herdr and enter the key when the terminal asks for a password. For a terminal-only setup, run:
-
-   ```sh
-   security add-generic-password -U -a linear -s dev.herdr.linear-dashboard -w
-   ```
-
-3. Reopen the panel and press **Aggiorna**. On other platforms, launch Herdr with `LINEAR_API_KEY` set in its environment.
-
-The mod sends read queries to Linear's first-party GraphQL endpoint. Issue and mention data are kept in memory. To mark a mention as read, open it in Linear.
-
-## Add the bar to a layout
-
-[Omarchy Workspace](https://github.com/Morduk95-Debug/herdr-omarchy-workspace) includes this block. Other layouts can add it to their top-bar row:
+Aggiungi questo blocco alla riga superiore del tuo layout Herdr:
 
 ```json
 {
@@ -46,4 +68,4 @@ The mod sends read queries to Linear's first-party GraphQL endpoint. Issue and m
 }
 ```
 
-The block measures the window and uses compact labels at narrower widths. Run `npm test` for sorting, notification and API-client tests.
+Per eseguire i test di sviluppo usa `npm test`.

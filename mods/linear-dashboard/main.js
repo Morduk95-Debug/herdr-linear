@@ -1,10 +1,11 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, Link } from "gpui-base";
+import { Checkbox, h_flex, v_flex, Input, InputState, Link } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, openOverlay, props, run, setShared, shared, theme, window } from "herdr";
-import { barWidth, isUnread, projectGroups, safeLinearLink, summarize } from "./model.js";
+import { barWidth, isUnread, projectGroups, safeLinearLink, summarize, visibleIssues } from "./model.js";
 
 const MOD = "linear-dashboard";
 const REVISION = "linear-dashboard.revision";
+const PROJECT_PREFS = "linear-dashboard.hidden-projects";
 const INTERVAL = 120000;
 const SECURITY = "https://linear.app/settings/account/security";
 const PRIORITIES = ["Senza priorità", "Urgente", "Alta", "Media", "Bassa"];
@@ -27,6 +28,26 @@ let detailCache = new Map();
 
 function symbol(name, size = 15) {
   return svg(`mods/${MOD}/icons/${name}.svg`).size(size).flex_none();
+}
+
+function accountKey() {
+  return data?.account?.every(Boolean) ? data.account.join("/") : null;
+}
+
+function hiddenProjects() {
+  const key = accountKey();
+  const ids = key ? shared(PROJECT_PREFS)?.[key] : null;
+  return new Set(Array.isArray(ids) ? ids : []);
+}
+
+function saveHiddenProjects(ids, cx) {
+  const key = accountKey();
+  if (!key) return;
+  const prefs = { ...shared(PROJECT_PREFS) };
+  if (ids.size) prefs[key] = [...ids];
+  else delete prefs[key];
+  setShared(PROJECT_PREFS, prefs);
+  cx.notify();
 }
 
 function button(t, id, label, action, { icon, selected, tip, height = 28 } = {}) {
@@ -129,6 +150,7 @@ export default class LinearDashboard extends View {
       this.selected = spec.id ?? null;
       this.order = localStorage.getItem("order") ?? "priority";
       this.onlyUnread = false;
+      this.showProjects = false;
       this.query = InputState.new({ placeholder: "Cerca nel pannello" });
       this.query.on("change", (_event, cx) => cx.notify());
     }
@@ -148,7 +170,7 @@ export default class LinearDashboard extends View {
       this.lastWidth = width;
       run("layout.resize", { id: block, px: width });
     }
-    const { urgent, latest, unread } = summarize(data);
+    const { urgent, latest, unread } = summarize(data, Date.now(), hiddenProjects());
     const showSummary = actualWidth >= 1350;
     const latestTitle = (latest && detailCache.get(latest.id)?.title) || latest?.title;
     const subject = latest ? textLine(detailCache.get(latest.id)?.body || latest.body || latestTitle) : null;
@@ -189,8 +211,39 @@ export default class LinearDashboard extends View {
     this.tab = tab;
     this.selected = null;
     this.onlyUnread = false;
+    this.showProjects = false;
     this.query.set_value("");
     cx.notify();
+  }
+
+  projectPicker(t, projects, hidden) {
+    const count = projects.filter(project => !hidden.has(project.id)).length;
+    return v_flex().id("linear-project-picker").flex_none().px(12).pb(8)
+      .bg(t.surface).border_b(1).border_color(t.border)
+      .child(h_flex().h(36).items_center().gap(4)
+        .child(div().flex_1().truncate().text_size(12).text_color(t.muted)
+          .child(`${count} di ${projects.length} progetti visibili`))
+        .child(button(t, "linear-projects-all", "Mostra tutti", cx => saveHiddenProjects(new Set(), cx)))
+        .child(button(t, "linear-projects-none", "Nascondi tutti", cx =>
+          saveHiddenProjects(new Set([...hidden, ...projects.map(project => project.id)]), cx))))
+      .child(v_flex().id("linear-project-options").h(Math.min(180, projects.length * 30)).overflow_y_scrollbar()
+        .children(projects.map(project => {
+          const shown = !hidden.has(project.id);
+          return Checkbox.new(`linear-project-${project.id || "unassigned"}`).checked(shown)
+            .h(30).w_full().flex_none().flex().px(8).gap(9).items_center().cursor_pointer()
+            .hover(style => style.bg(t.hover))
+            .on_change((checked, cx) => {
+              const next = hiddenProjects();
+              if (checked) next.delete(project.id);
+              else next.add(project.id);
+              saveHiddenProjects(next, cx);
+            })
+            .child(div().size(15).flex_none().flex().items_center().justify_center().border(1)
+              .border_color(shown ? t.accent : t.input).bg(shown ? t.selected : t.background)
+              .when(shown, el => el.child(symbol("check", 12).text_color(t.accent))))
+            .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(project.name))
+            .child(div().text_size(11).text_color(t.muted).child(String(project.items.length)));
+        })));
   }
 
   setup(t) {
@@ -270,10 +323,10 @@ export default class LinearDashboard extends View {
         details.url || item.url ? "Apri in Linear" : "Apri Inbox Linear")));
   }
 
-  dashboard(t) {
+  dashboard(t, assignments) {
     const q = this.query.value().trim().toLowerCase();
     const isIssues = this.tab === "issues";
-    const issueResults = data.issues.filter(row =>
+    const issueResults = assignments.filter(row =>
       !q || [row.key, row.title, row.project, ...row.labels].filter(Boolean).join(" ").toLowerCase().includes(q));
     const allMentions = data.mentions ?? [];
     const mentionResults = allMentions.filter(item => (!this.onlyUnread || isUnread(item))
@@ -292,7 +345,8 @@ export default class LinearDashboard extends View {
         .children(group.items.map(item => this.issueRow(t, item))))
         : mentionResults.map(item => this.mentionRow(t, item)))
       .when(!(isIssues ? groups.length : mentionResults.length), el => el.child(div()
-        .p(14).text_size(13).text_color(t.muted).child(isIssues ? "Nessuna issue assegnata corrispondente."
+        .p(14).text_size(13).text_color(t.muted).child(isIssues ? (data.issues.length && !assignments.length
+          ? "Mostra un progetto per vedere le sue issue." : "Nessuna issue assegnata corrispondente.")
           : data.mentionError ? ERRORS[data.mentionError] : "Nessuna menzione corrispondente.")));
     const stacked = (globalThis.window?.viewport_size()?.width ?? 1400) < 1000;
     return v_flex().flex_1().min_h(0)
@@ -325,6 +379,10 @@ export default class LinearDashboard extends View {
     const t = theme();
     if (props()?.bar) return this.renderBar(t);
     const unread = summarize(data).unread;
+    const hidden = hiddenProjects();
+    const assignments = visibleIssues(data?.issues ?? [], hidden);
+    const projects = projectGroups(data?.issues ?? [], "priority");
+    const visibleProjects = projects.filter(project => !hidden.has(project.id)).length;
     return v_flex().id("linear-panel").size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .child(h_flex().h(46).items_center().px(12).gap(8).flex_none().border_b(1).border_color(t.border)
         .child(symbol("linear", 17).text_color(t.accent))
@@ -335,10 +393,19 @@ export default class LinearDashboard extends View {
         .when(Boolean(props()?.overlay), el => el.child(button(t, "linear-close", "", () => closeOverlay(props().overlay),
           { icon: "close", tip: "Chiudi pannello" }))))
       .when(Boolean(data), el => el.child(h_flex().h(38).items_center().gap(4).px(12).flex_none().border_b(1).border_color(t.border)
-        .child(button(t, "linear-tab-issues", `Assegnate · ${data.issues.length}`, cx => this.showTab("issues", cx),
+        .child(button(t, "linear-tab-issues", `Assegnate · ${assignments.length}`, cx => this.showTab("issues", cx),
           { selected: this.tab === "issues" }))
         .child(button(t, "linear-tab-mentions", `Menzioni${unread ? ` · ${unread}` : ""}`, cx => this.showTab("mentions", cx),
-          { selected: this.tab === "mentions" }))))
-      .child(data ? this.dashboard(t) : this.setup(t));
+          { selected: this.tab === "mentions" }))
+        .when(this.tab === "issues" && projects.length > 0, row => row
+          .child(div().flex_1())
+          .child(button(t, "linear-project-filter",
+            visibleProjects === projects.length ? "Progetti" : `Progetti · ${visibleProjects}/${projects.length}`, cx => {
+              this.showProjects = !this.showProjects;
+              cx.notify();
+            }, { selected: this.showProjects, tip: "Scegli i progetti da mostrare" })))))
+      .when(Boolean(data) && this.tab === "issues" && this.showProjects && projects.length > 0,
+        el => el.child(this.projectPicker(t, projects, hidden)))
+      .child(data ? this.dashboard(t, assignments) : this.setup(t));
   }
 }

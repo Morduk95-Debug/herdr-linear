@@ -14,10 +14,13 @@ export function sortedIssues(issues, order) {
   });
 }
 
-export function projectGroups(issues, order, label) {
+export function visibleIssues(issues, hidden = new Set()) {
+  return issues.filter(issue => !hidden.has(issue.projectId ?? ""));
+}
+
+export function projectGroups(issues, order) {
   const groups = new Map();
   for (const item of sortedIssues(issues, order)) {
-    if (label && !item.labels.includes(label)) continue;
     const id = item.projectId ?? "";
     if (!groups.has(id)) groups.set(id, { id, name: item.project ?? "Senza progetto", items: [] });
     groups.get(id).items.push(item);
@@ -29,10 +32,11 @@ export function isUnread(mention, now = Date.now()) {
   return !mention.readAt && !mention.archivedAt && !(Date.parse(mention.snoozedUntil ?? "") > now);
 }
 
-export function summarize(data, now = Date.now()) {
+export function summarize(data, now = Date.now(), hidden) {
   const mentions = data?.mentions ?? [];
   const unread = mentions.filter(item => isUnread(item, now)).sort((a, b) => b.at.localeCompare(a.at));
-  return { urgent: sortedIssues(data?.issues ?? [], "priority").slice(0, 3), latest: unread[0], unread: unread.length };
+  const urgent = sortedIssues(visibleIssues(data?.issues ?? [], hidden), "priority").slice(0, 3);
+  return { urgent, latest: unread[0], unread: unread.length };
 }
 
 export function barWidth(windowWidth, connected) {

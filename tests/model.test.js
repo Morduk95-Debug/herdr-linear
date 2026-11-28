@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { barWidth, projectGroups, safeLinearLink, sortedIssues, summarize } from "../mods/linear-dashboard/model.js";
+import { barWidth, projectGroups, safeLinearLink, sortedIssues, summarize, visibleIssues } from "../mods/linear-dashboard/model.js";
 
 const tasks = [
   { key: "EX-1", priority: 0, due: "2026-12-03", labels: [], project: "Build", projectId: "x" },
@@ -42,4 +42,16 @@ test("the bar stays compact without an account and rejects untrusted links", () 
   assert.ok(safeLinearLink("https://linear.app/example/issue/EX-3"));
   assert.ok(!safeLinearLink("https://linear.app.example.test/issue"));
   assert.ok(!safeLinearLink("file:///Users/test"));
+});
+
+test("project exclusions affect issue groups and toolbar priorities without filtering mentions", () => {
+  const hidden = new Set(["x", ""]);
+  const mention = { at: "2026-11-28", id: "notification" };
+  const assignments = visibleIssues(tasks, hidden);
+  assert.deepEqual(keys(assignments), ["EX-4"]);
+  assert.deepEqual(projectGroups(assignments, "priority").map(group => group.name), ["Docs"]);
+  const summary = summarize({ issues: tasks, mentions: [mention] }, Date.parse("2026-11-29"), hidden);
+  assert.deepEqual(keys(summary.urgent), ["EX-4"]);
+  assert.equal(summary.latest, mention);
+  assert.deepEqual(keys(visibleIssues(tasks, new Set())), ["EX-1", "EX-2", "EX-3", "EX-4"]);
 });
