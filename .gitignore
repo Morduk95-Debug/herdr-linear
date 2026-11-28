@@ -1,0 +1,7 @@
+__pycache__/
+.DS_Store
+node_modules/
+.env
+.env.*
+mods/**/gpui-kit.d.ts
+mods/**/jsconfig.json

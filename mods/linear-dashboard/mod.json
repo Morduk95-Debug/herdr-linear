@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Linear",
+  "overlay": { "kind": "dialog", "width": 0.86, "height": 0.86 },
+  "palette": [
+    { "title": "Linear · Issue e menzioni", "command": "mod.open", "args": { "name": "linear-dashboard" }, "words": "linear issue assigned inbox mention" }
+  ]
+}
